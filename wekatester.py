@@ -10,26 +10,20 @@ import os
 #import platform
 import sys
 import time
-import socket
 from contextlib import contextmanager
 
-#from urllib3 import add_stderr_logger
 from wekapyutils.wekalogging import configure_logging, register_module
 
-#import fio
-from fio import FioJobfile, format_units_bytes, FioResult
-from wekalib.wekacluster import WekaCluster
+from fio import FioJobfile, FioResult
 from wekalib.signals import signal_handling
 
-# import paramiko
-#from workers import WorkerServer, parallel, get_workers, start_fio_servers, pscp, SshConfig
-from wekapyutils.wekassh import RemoteServer, pscp, parallel
+from wekapyutils.wekassh import RemoteServer, parallel
 
-from workers import start_fio_servers, get_workers
+from workers import start_fio_servers
 
 #import threading
 
-VERSION = "2025-10-16"
+VERSION = "2026-04-17"
 
 FIO_BIN=None
 
@@ -122,8 +116,6 @@ def main():
         sys.exit(1)
 
 
-    # Display some info about the workers, organize things
-    sorted_workers = dict()
     log.info("checking if fio is present on the workers...")
     parallel(workers, RemoteServer.file_exists, FIO_BIN)
     needs_fio = list()
@@ -152,14 +144,13 @@ def main():
     fio_scripts.sort()
     log.info(f"There are {len(fio_scripts)} scripts in the {args.workload} directory")
 
-    saved_results = {}  # save the results
     jobs = list()
     for script in fio_scripts:
         jobs.append(FioJobfile(script))
 
     try:
         os.mkdir(STAGING_DIR, 0o777)
-    except:
+    except FileExistsError:
         pass
 
     # copy jobfiles to /tmp, and edit them
@@ -184,6 +175,9 @@ def main():
         log.error(f"Error copying jobfiles to {master_server}: {exc}")
         sys.exit(1)
 
+    # wait for fio servers to be ready before starting jobs
+    time.sleep(3)
+
     fio_results = dict()
     for job in jobs:
         jobname = os.path.basename(job.filename)
@@ -192,10 +186,6 @@ def main():
         for server in workers:
             cmdline += \
                 f"--client={str(server)} {TARGET_DIR}/{jobname} "
-                #f"--client={socket.gethostbyname(str(server))} /tmp/fio-jobfiles/{jobname} "
-
-        # wait a little to make sure the fio servers are ready...
-        time.sleep(3)
 
         log.info(f"starting test run for job {jobname} on {str(master_server)} with {len(workers)} workers:")
         log.debug(f"running on {str(master_server)}: {cmdline}")
@@ -227,7 +217,7 @@ def main():
     for name, result in fio_results.items():
         output_dict[name] = result.fio_output
 
-    with open(outfile, "a+") as fp:
+    with open(outfile, "w") as fp:
         json.dump(output_dict, fp, indent=2)
 
 if __name__ == '__main__':

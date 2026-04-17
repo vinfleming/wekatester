@@ -56,7 +56,7 @@ class FioJobfile:
         self.reportitem = {"bandwidth": False, "latency": False, "iops": False}  # reset to all off
         with open(self.filename) as jobfile:
             for lineno, line in enumerate(jobfile):
-                line.strip()
+                line = line.strip()
                 linelist = line.split()
                 if len(linelist) > 0:
                     if linelist[0][0] == "#":  # first char is '#'
@@ -120,13 +120,16 @@ def _log_perf(operation, unit, value):
         per += " per host"
 
     if value != 0:
-        log.info(f"    {operation} {unit}: {log_formatter(value)}{per}".encode().decode())
+        log.info(f"    {operation} {unit}: {log_formatter(value)}{per}")
 
 
 class FioResult:
     def __init__(self, jobfile, results_str):
-        index = results_str.index('{')
-        self.fio_output = json.loads(results_str[index:])
+        try:
+            index = results_str.index('{')
+            self.fio_output = json.loads(results_str[index:])
+        except (ValueError, json.JSONDecodeError) as exc:
+            raise ValueError(f"Failed to parse FIO JSON output: {exc}") from exc
 
         self.version = self.fio_output['fio version']
         self.time = self.fio_output['time']
@@ -176,7 +179,7 @@ class FioResult:
             _log_perf("read", "latency", latency["read"])
             _log_perf("write", "latency", latency["write"])
             if (latency["read"] > 0.0) and (latency["write"] > 0.0):
-                _log_perf("average", "latency", latency["read"] + latency["write"] / 2)
+                _log_perf("average", "latency", (latency["read"] + latency["write"]) / 2)
 
         log.info("")
 
